@@ -1,0 +1,75 @@
+name: Voorspelling bijwerken
+
+on:
+  schedule:            # Nederlandse tijd; voeg regels toe of haal ze weg naar wens
+    - cron: "17 6 * * *"
+      timezone: "Europe/Amsterdam"
+    - cron: "17 10 * * *"
+      timezone: "Europe/Amsterdam"
+    - cron: "17 13 * * *"
+      timezone: "Europe/Amsterdam"
+    - cron: "17 14 * * *"
+      timezone: "Europe/Amsterdam"
+    - cron: "17 16 * * *"
+      timezone: "Europe/Amsterdam"
+    - cron: "17 20 * * *"
+      timezone: "Europe/Amsterdam"
+  workflow_dispatch:   # knop "Run workflow" in de GitHub-app of op de site
+    inputs:
+      backtest_dagen:
+        description: "Backtest opnieuw over zoveel dagen (0 = overslaan)"
+        default: "0"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment:
+      name: github-pages
+      url: ${{ steps.pagina.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Eerder opgehaalde data terugzetten
+        uses: actions/cache/restore@v5
+        with:
+          path: cache
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+      - run: pip install -r requirements.txt
+      - name: Ophalen en voorspellen
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          BACKTEST: ${{ inputs.backtest_dagen || '0' }}
+        run: python run.py --backtest "$BACKTEST"
+      - name: Opgehaalde data bewaren
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: cache
+          key: data-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Resultaat vastleggen
+        run: |
+          git config user.name "epex-bot"
+          git config user.email "epex-bot@users.noreply.github.com"
+          git add docs data
+          git commit -m "Voorspelling $(TZ=Europe/Amsterdam date +'%F %H:%M')" || exit 0
+          git pull --rebase
+          git push
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+      - id: pagina
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,5 @@
+numpy>=2.0
+pandas>=2.2
+requests>=2.32
+scikit-learn>=1.5
+holidays>=0.60

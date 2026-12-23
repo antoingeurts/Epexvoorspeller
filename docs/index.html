@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Stroomprijs NL</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icoon.png">
+<link rel="icon" href="icoon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+:root{color-scheme:light;--vlak:#fff;--achter:#f4f6f8;--tekst:#191919;--zacht:#5f6368;--lijn:#e1e4e8;--bekend:#257de0;--verwacht:#f47230;--fout:#dc3c3d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--vlak:#191919;--achter:#0f0f10;--tekst:#efefef;--zacht:#a2a2a2;--lijn:#333;--bekend:#338ced;--verwacht:#e76624;--fout:#eb6263}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--achter);color:var(--tekst);font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:760px;margin:auto;padding:max(16px,env(safe-area-inset-top)) 12px 40px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 4px}
+h1{font-size:20px;margin:0}h2{font-size:17px;margin:0 0 2px}
+p{margin:0}.zacht{color:var(--zacht);font-size:14px}
+section{background:var(--vlak);border-radius:14px;padding:16px;margin-top:12px}
+.nu{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.nu b{font-size:40px;line-height:1.1;letter-spacing:-.02em}
+button,select{font:inherit;color:inherit;background:var(--vlak);border:1px solid var(--lijn);border-radius:9px;min-height:44px;padding:0 12px}
+select{width:100%;margin-top:10px}
+:focus-visible{outline:2px solid var(--bekend);outline-offset:2px}
+svg{display:block;width:100%;margin-top:10px;touch-action:pan-y;overflow:visible}
+svg text{fill:var(--zacht);font-size:12px}
+.legenda{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;margin-top:8px}
+.legenda i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.uitlees{min-height:22px;font-size:14px;margin-top:8px}
+.dag{display:grid;grid-template-columns:86px 1fr auto;gap:10px;align-items:center;width:100%;text-align:left;border:0;border-top:1px solid var(--lijn);border-radius:0;padding:10px 0;background:none}
+.dag[aria-pressed=true] strong{color:var(--bekend)}
+.dag small{color:var(--zacht);display:block;font-size:13px}.dag .r{text-align:right}
+.tabel{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}
+th,td{text-align:right;padding:7px 4px;border-top:1px solid var(--lijn)}th{color:var(--zacht);font-weight:500;border:0;vertical-align:bottom}
+th:first-child,td:first-child{text-align:left}
+.let{border-left:4px solid var(--fout);border-radius:6px}
+summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--zacht);font-size:14px}
+a{color:var(--bekend)}footer{padding:16px 4px;font-size:13px;color:var(--zacht)}
+.veld{display:grid;grid-template-columns:1fr 104px 52px;gap:8px;align-items:center;padding:6px 0;font-size:15px}
+.veld input{font:inherit;color:inherit;background:var(--achter);border:1px solid var(--lijn);border-radius:9px;min-height:44px;width:100%;padding:0 10px;text-align:right}
+.veld input[aria-invalid=true]{border-color:var(--fout)}.veld span{color:var(--zacht);font-size:14px}
+.vink{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}.vink input{width:20px;height:20px;accent-color:var(--bekend);flex:none}
+#tarief summary{color:var(--tekst);font-size:16px;gap:8px;justify-content:space-between;list-style:none}#tarief summary::-webkit-details-marker{display:none}
+#tarief summary small{color:var(--zacht);font-size:14px;text-align:right}#tarief{padding-block:4px}#tarief form{padding-bottom:10px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Stroomprijs NL</h1><button id="eenheid" type="button"></button></header>
+<section id="tarief"><details><summary><b>Jouw tarief</b><small id="ts"></small></summary>
+<form onsubmit="return false">
+<label class="vink"><input type="checkbox" id="aan"> Reken met opslag, belasting en btw</label>
+<label class="veld">Opslag leverancier<input id="opslag" inputmode="decimal" autocomplete="off" placeholder="0"><span>ct/kWh</span></label>
+<label class="vink"><input type="checkbox" id="incl"> Deze opslag is al inclusief btw</label>
+<label class="veld" id="v26">Energiebelasting 2026, zonder btw<input id="eb26" inputmode="decimal" autocomplete="off"><span>ct/kWh</span></label>
+<label class="veld">Energiebelasting vanaf 2027, zonder btw<input id="eb27" inputmode="decimal" autocomplete="off"><span>ct/kWh</span></label>
+<label class="veld">Btw over alles<input id="btw" inputmode="decimal" autocomplete="off"><span>%</span></label>
+<p class="zacht" id="tm" role="status"></p>
+</form></details></section>
+<div id="app"><section><p>Laden…</p></section></div>
+<footer>Gemiddelde per uur. Zonder vaste kosten, netbeheer en de jaarlijkse vermindering energiebelasting. Prijzen: <a href="https://energy-charts.info">Energy-Charts</a>, Bundesnetzagentur | SMARD.de (CC BY 4.0). Weer: <a href="https://open-meteo.com">Open-Meteo</a> (CC BY 4.0).</footer>
+</main>
+<script>
+const $=(s,e=document)=>e.querySelector(s), app=$('#app');
+let ct=true, D, B, gekozen=0;
+try{ct=localStorage.getItem('eenheid')!=='mwh'}catch(e){}
+const w=v=>ct?v/10:v, nl=(v,d=ct?1:0)=>w(v).toLocaleString('nl-NL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const eh=()=>ct?'ct/kWh':'€/MWh', datum=s=>new Date(s+'T12:00');
+const kort=s=>datum(s).toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short'});
+const lang=s=>datum(s).toLocaleDateString('nl-NL',{weekday:'long',day:'numeric',month:'long'});
+const gem=a=>a.reduce((x,y)=>x+y,0)/a.length, uur=h=>String(h).padStart(2,'0')+':00';
+const nlNu=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Amsterdam',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{dag:`${p.year}-${p.month}-${p.day}`,uur:+p.hour}};
+function blok(p,n=3){let b=0,m=1e9;for(let i=0;i+n<=24;i++){const g=gem(p.slice(i,i+n));if(g<m){m=g;b=i}}return[b,b+n]}
+function stappen(lo,hi){const r=(hi-lo)/4,m=10**Math.floor(Math.log10(r)),s=[1,2,5,10].find(x=>x*m>=r)*m,u=[];for(let v=Math.ceil(lo/s)*s;v<=hi+1e-9;v+=s)u.push(v);return u}
+
+/* Jouw tarief. Bedragen in ct/kWh; alle rekenprijzen in €/MWh (1 ct/kWh = 10 €/MWh). */
+const STD={aan:true,opslag:'',incl:false,eb26:'9,161',eb27:'8,802',btw:'21'};let T={...STD};
+try{T={...STD,...JSON.parse(localStorage.getItem('tarief')||'{}')}}catch(e){}
+const VELD=['opslag','eb26','eb27','btw'],getal=t=>{t=String(t).trim().replace(',','.');return t===''?0:/^-?\d*\.?\d+$|^-?\d+\.$/.test(t)?+t:NaN};
+const deel=dag=>{const b=getal(T.btw)/100,o=getal(T.opslag);return{opslag:T.incl?o/(1+b):o,eb:getal(dag<'2027'?T.eb26:T.eb27),btw:b}};
+const allin=(p,dag)=>{if(!T.aan)return p;const t=deel(dag);return(p+10*(t.opslag+t.eb))*(1+t.btw)};
+const metTarief=d=>{const u={...d};for(const c of['laag','midden','hoog'])if(d[c])u[c]=d[c].map(p=>allin(p,d.dag));return u};
+function tariefInfo(){
+  VELD.forEach(k=>$('#'+k).setAttribute('aria-invalid',isNaN(getal($('#'+k).value))));
+  const ct2=v=>v.toLocaleString('nl-NL',{maximumFractionDigits:2}),t=deel(nlNu().dag);
+  $('#ts').textContent=!T.aan?'uit, kale beursprijs':getal(T.opslag)?`+ ${ct2(t.opslag+t.eb)} ct, dan ${ct2(t.btw*100)}% btw`:'vul je opslag in';
+}
+function tariefStart(){
+  $('#aan').checked=T.aan;$('#incl').checked=T.incl;VELD.forEach(k=>$('#'+k).value=T[k]);
+  $('#v26').hidden=nlNu().dag>='2027';$('#tarief details').open=T.opslag==='';
+  $('#tarief form').oninput=()=>{
+    T.aan=$('#aan').checked;T.incl=$('#incl').checked;let fout=false;
+    VELD.forEach(k=>{const v=$('#'+k).value;if(isNaN(getal(v)))fout=true;else T[k]=v});
+    $('#tm').textContent=fout?'Vul een getal in, bijvoorbeeld 1,8.':'';
+    try{localStorage.setItem('tarief',JSON.stringify(T))}catch(e){$('#tm').textContent='Je browser bewaart deze invoer niet.'}
+    tariefInfo();if(D)teken()};
+  tariefInfo();
+}
+
+/* reeksen: [{kleur, p:[…]|null-waarden, naam}], band: {lo,hi,kleur}. Alles in €/MWh. */
+function lijnplot(doel,{dagen,reeksen,band,nu,uitlees}){
+  const W=Math.max(300,doel.clientWidth),H=230,L=34,R=4,T=8,O=24,n=dagen.length*24;
+  const alles=[0,...reeksen.flatMap(r=>r.p),...(band?[...band.lo,...band.hi]:[])].filter(v=>v!=null).map(w);
+  let lo=Math.min(...alles),hi=Math.max(...alles);hi+=(hi-lo)*.04;
+  const x=i=>L+(W-L-R)*i/n,y=v=>T+(H-T-O)*(1-(v-lo)/(hi-lo));
+  let s='';
+  for(const v of stappen(lo,hi))s+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--lijn)" stroke-width="${Math.abs(v)<1e-9?2:1}"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v.toLocaleString('nl-NL')}</text>`;
+  dagen.forEach((d,i)=>{if(i)s+=`<line x1="${x(i*24)}" x2="${x(i*24)}" y1="${T}" y2="${H-O}" stroke="var(--lijn)"/>`;s+=`<text x="${x(i*24+12)}" y="${H-6}" text-anchor="middle">${datum(d).toLocaleDateString('nl-NL',{weekday:'short'})}</text>`});
+  if(band){const ix=band.hi.map((v,i)=>v==null?-1:i).filter(i=>i>=0);
+    if(ix.length)s+=`<path fill="var(--verwacht)" opacity=".2" d="M${ix.map(i=>x(i+.5)+' '+y(w(band.hi[i]))).join('L')}L${ix.reverse().map(i=>x(i+.5)+' '+y(w(band.lo[i]))).join('L')}Z"/>`}
+  for(const r of reeksen){let d='',pen=0;r.p.forEach((v,i)=>{if(v==null){pen=0;return}d+=(pen?'L':'M')+x(i+.5).toFixed(1)+' '+y(w(v)).toFixed(1);pen=1});
+    s+=`<path d="${d}" fill="none" stroke="${r.kleur}" stroke-width="2" stroke-linejoin="round"/>`}
+  if(nu!=null)s+=`<line x1="${x(nu+.5)}" x2="${x(nu+.5)}" y1="${T}" y2="${H-O}" stroke="var(--tekst)" stroke-dasharray="3 3"/>`;
+  s+=`<line class="kruis" y1="${T}" y2="${H-O}" stroke="var(--zacht)" visibility="hidden"/>`;
+  doel.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Prijsverloop per uur in ${eh()}">${s}</svg>`;
+  const svg=$('svg',doel),kr=$('.kruis',svg),hint='Tik of sleep over de grafiek voor een uur.';uitlees.textContent=hint;
+  const wijs=e=>{const b=svg.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.floor(((e.clientX-b.left)/b.width*W-L)/(W-L-R)*n)));
+    kr.setAttribute('x1',x(i+.5));kr.setAttribute('x2',x(i+.5));kr.setAttribute('visibility','visible');
+    uitlees.textContent=`${kort(dagen[Math.floor(i/24)])} ${uur(i%24)}: `+reeksen.filter(r=>r.p[i]!=null).map(r=>`${r.naam} ${nl(r.p[i])}`).join(', ')+(band&&band.lo[i]!=null?` (${nl(band.lo[i])} tot ${nl(band.hi[i])})`:'')+` ${eh()}`};
+  svg.onpointermove=wijs;svg.onpointerdown=wijs;
+}
+function dagplot(doel,d,uitlees){
+  const W=Math.max(300,doel.clientWidth),H=180,L=34,R=2,T=8,O=22,p=d.midden.map(w),a=d.laag?[...d.laag,...d.hoog].map(w):p;
+  let lo=Math.min(0,...a),hi=Math.max(0,...a);hi+=(hi-lo)*.04||1;
+  const bw=(W-L-R)/24,y=v=>T+(H-T-O)*(1-(v-lo)/(hi-lo)),k=d.bekend?'var(--bekend)':'var(--verwacht)',[b0,b1]=blok(d.midden);let s='';
+  for(const v of stappen(lo,hi))s+=`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--lijn)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v.toLocaleString('nl-NL')}</text>`;
+  p.forEach((v,i)=>{const X=L+i*bw+1,h=Math.max(1,Math.abs(y(v)-y(0))),r=Math.min(3,h/2,bw/2-1),X2=X+bw-2,y0=y(0),y1=y(v),q=v<0?-r:r;
+    s+=`<path fill="${k}" opacity="${i>=b0&&i<b1?1:.5}" d="M${X} ${y0}V${y1+q}Q${X} ${y1} ${X+r} ${y1}H${X2-r}Q${X2} ${y1} ${X2} ${y1+q}V${y0}Z"/>`;
+    if(d.laag)s+=`<line x1="${X+bw/2-1}" x2="${X+bw/2-1}" y1="${y(w(d.laag[i]))}" y2="${y(w(d.hoog[i]))}" stroke="var(--zacht)"/>`;
+    if(i%6==0)s+=`<text x="${X}" y="${H-5}">${i}u</text>`});
+  doel.innerHTML=`<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Prijs per uur op ${lang(d.dag)}">${s}</svg>`;
+  uitlees.textContent=`Goedkoopste 3 uur achter elkaar: ${uur(b0)} tot ${uur(b1)}`;
+  const f=e=>{const b=e.currentTarget.getBoundingClientRect(),i=Math.max(0,Math.min(23,Math.floor(((e.clientX-b.left)/b.width*W-L)/bw)));
+    uitlees.textContent=`${uur(i)}: ${nl(d.midden[i])} ${eh()}`+(d.laag?` (${nl(d.laag[i])} tot ${nl(d.hoog[i])})`:'')};
+  $('svg',doel).onpointermove=f;$('svg',doel).onpointerdown=f;
+}
+const leg=(k,t)=>`<span><i style="background:${k}"></i>${t}</span>`;
+
+const opbouw=(p,dag)=>{const t=deel(dag),z=10*(t.opslag+t.eb);return`Beurs ${nl(p)}, opslag ${nl(10*t.opslag)}, belasting ${nl(10*t.eb)}, btw ${nl((p+z)*t.btw)}`};
+function teken(){
+  $('#eenheid').textContent=eh();$('#eenheid').setAttribute('aria-label','Wissel eenheid, nu '+eh());
+  const N=nlNu(),kaal=D.dagen.filter(d=>d.dag>=N.dag),dg=kaal.map(metTarief),nu=dg[0]&&dg[0].dag===N.dag?dg[0]:null;
+  if(!dg.length){app.innerHTML='<section class="let"><p>De voorspelling is verlopen. Start de workflow opnieuw via GitHub Actions.</p></section>';return}
+  gekozen=Math.min(gekozen,dg.length-1);
+  const oud=(Date.now()-new Date(D.bijgewerkt))/36e5, bij=new Date(D.bijgewerkt).toLocaleString('nl-NL',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+  let h='';
+  if(D.demo)h+='<section class="let"><p><b>Testdata.</b> Deze prijzen zijn verzonnen.</p></section>';
+  if(oud>15)h+=`<section class="let"><p>Al ${Math.round(oud)} uur niet ververst. Controleer GitHub Actions.</p></section>`;
+  h+=`<section>${nu?`<p class="zacht">Nu, ${uur(N.uur)} tot ${uur((N.uur+1)%24)}</p><p class="nu"><b>${nl(nu.midden[N.uur])}</b> ${eh()}</p><p class="zacht">${T.aan?opbouw(kaal[0].midden[N.uur],N.dag):'Kale beursprijs'}</p>`:''}<p class="zacht">Prijzen bekend t/m ${kort(D.bekend_tot)}. Bijgewerkt ${bij}.</p></section>
+  <section><h2>Komende dagen</h2><p class="zacht">${eh()} per uur, ${T.aan?"inclusief opslag, belasting en btw":"kale beursprijs"}</p><div id="g1"></div><p class="uitlees" id="u1"></p>
+  <div class="legenda">${leg('var(--bekend)','Vastgesteld')}${leg('var(--verwacht)','Voorspeld, met 80%-band')}</div></section>
+  <section><h2 id="dt"></h2><p class="zacht" id="ds"></p><div id="g2"></div><p class="uitlees" id="u2"></p><div id="lijst" style="margin-top:8px"></div></section>`;
+  h+=B?`<section><h2>Hoe goed is het model?</h2><p class="zacht">Backtest van ${kort(B.van)} t/m ${kort(B.tot)}. Gemiddelde fout per uur in ${eh()}, kale beursprijs. “Vorige week” neemt simpelweg de prijs van een week eerder.</p><div class="tabel"><table><thead><tr><th>Dagen vooruit</th><th>Model</th><th>Vorige week</th><th>Voordeel benut</th></tr></thead><tbody>${B.scores.map(s=>`<tr><td>${s.k}</td><td><b>${nl(s.mae,ct?2:1)}</b></td><td>${nl(s.mae_simpel,ct?2:1)}</td><td>${Math.round(s.benut*100)}%</td></tr>`).join('')}</tbody></table></div>
+  <p class="zacht" style="margin-top:8px">Voordeel benut: hoeveel van de maximale besparing je haalt door de 4 uren te kiezen die het model het goedkoopst noemt.</p>
+  ${D.logboek.length?`<details><summary>Score van de echte voorspellingen</summary><table><thead><tr><th>Dagen vooruit</th><th>Gemeten dagen</th><th>Fout</th></tr></thead><tbody>${D.logboek.map(s=>`<tr><td>${s.k}</td><td>${s.dagen}</td><td>${nl(s.mae,ct?2:1)}</td></tr>`).join('')}</tbody></table></details>`:''}</section>
+  <section><h2>Kijk terug</h2><p class="zacht">Kies een moment en vergelijk de voorspelling met wat het werd. Kale beursprijs.</p>
+  <select id="rit" aria-label="Prijzen bekend tot en met">${B.ritten.map((r,i)=>`<option value="${i}">Bekend t/m ${kort(r.bekend_tot)}</option>`).reverse().join('')}</select>
+  <div id="g3"></div><p class="uitlees" id="u3"></p><div class="legenda">${leg('var(--bekend)','Werkelijk')}${leg('var(--verwacht)','Voorspeld')}</div>
+  <p style="margin-top:8px"><a href="backtest.csv" download>Download alle backtestregels (CSV)</a></p></section>`:'';
+  app.innerHTML=h;
+  const vul=(c,wel)=>dg.flatMap(d=>d.bekend===wel?d[c]:Array(24).fill(null));
+  lijnplot($('#g1'),{dagen:dg.map(d=>d.dag),nu:nu?N.uur:null,uitlees:$('#u1'),reeksen:[{naam:'vastgesteld',kleur:'var(--bekend)',p:vul('midden',true)},{naam:'voorspeld',kleur:'var(--verwacht)',p:vul('midden',false)}],band:{lo:vul('laag',false),hi:vul('hoog',false)}});
+  $('#lijst').innerHTML=dg.map((d,i)=>{const[a,b]=blok(d.midden);return`<button type="button" class="dag" data-i="${i}"><span><strong>${kort(d.dag)}</strong></span><span><small>${d.bekend?'Vastgesteld':'Voorspeld'}</small><small>Goedkoopst ${a} tot ${b}u</small></span><span class="r"><strong>${nl(gem(d.midden))}</strong><small>${nl(Math.min(...d.midden))} tot ${nl(Math.max(...d.midden))}</small></span></button>`}).join('');
+  const kies=i=>{gekozen=i;const d=dg[i];$('#dt').textContent=lang(d.dag);$('#ds').textContent=`${d.bekend?'Vastgesteld':'Voorspeld'}, gemiddeld ${nl(gem(d.midden))} ${eh()}`;dagplot($('#g2'),d,$('#u2'));document.querySelectorAll('.dag').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))};
+  document.querySelectorAll('.dag').forEach(b=>b.onclick=()=>{kies(+b.dataset.i);$('#dt').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'center'})});
+  kies(gekozen);
+  if(B){const toon=()=>{const r=B.ritten[+$('#rit').value];lijnplot($('#g3'),{dagen:r.dagen,uitlees:$('#u3'),reeksen:[{naam:'werkelijk',kleur:'var(--bekend)',p:r.werkelijk},{naam:'voorspeld',kleur:'var(--verwacht)',p:r.midden}],band:{lo:r.laag,hi:r.hoog}})};
+    const vol=B.ritten.map(r=>r.dagen.length).lastIndexOf(7);if(vol>=0)$('#rit').value=vol;$('#rit').onchange=toon;toon()}
+}
+async function laad(){
+  const haal=async f=>{const r=await fetch(f+'?'+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;return r.json()};
+  try{D=await haal('data.json')}catch(e){if(!D)app.innerHTML='<section><p>Er is nog geen voorspelling. Start de workflow “Voorspelling bijwerken” in GitHub en open deze pagina daarna opnieuw.</p></section>';return}
+  try{B=await haal('backtest.json')}catch(e){}
+  teken();
+}
+$('#eenheid').textContent=eh();
+$('#eenheid').onclick=()=>{ct=!ct;try{localStorage.setItem('eenheid',ct?'kwh':'mwh')}catch(e){}if(D)teken();else $('#eenheid').textContent=eh()};
+let br=innerWidth;addEventListener('resize',()=>{if(D&&innerWidth!==br){br=innerWidth;teken()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)laad()});
+tariefStart();
+laad();
+</script>
+</body>
+</html>
