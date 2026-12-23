@@ -2,7 +2,7 @@
 import numpy as np
 import pandas as pd
 
-from bronnen import LEADS, PLAATSEN, TZ
+from bronnen import LEADS, PLAATSEN, PLAATSEN_EU, TZ
 
 
 def _ar(rng, n, rho):
@@ -22,7 +22,8 @@ def maak(dagen=700, zaad=3):
     gedeeld, wolk = _ar(rng, n, .985), _ar(rng, n, .98)
     zonstand = np.clip(np.sin((lok.hour - 6 + .5) / 12 * np.pi), 0, None) * (450 - 330 * seizoen)
     echt = {}
-    for p in PLAATSEN:
+    alle = [*PLAATSEN, *PLAATSEN_EU]
+    for p in alle:
         echt[p, "wind"] = np.clip(8 + 1.5 * seizoen + 3.2 * (.85 * gedeeld + .5 * _ar(rng, n, .97)), 0, 30)
         echt[p, "zon"] = zonstand * np.clip(.65 + .3 * wolk, .1, 1.1)
         echt[p, "temp"] = 10 - 8 * seizoen + 3 * _ar(rng, n, .99)
@@ -33,11 +34,14 @@ def maak(dagen=700, zaad=3):
         for k in LEADS:
             archief[f"{p}_{v}{k}"] = np.clip(x + schaal * k * ruis, 0 if v != "temp" else -40, None)
         live[f"{p}_{v}"] = x
-    wind = sum(1 / (1 + np.exp(-(echt[p, "wind"] - 8.5) / 1.7)) for p in PLAATSEN) / 4
+    wind = sum(1 / (1 + np.exp(-(echt[p, "wind"] - 8.5) / 1.7)) for p in alle) / len(alle)
     zon = echt["nlland", "zon"] / 800
     vraag = 12 * np.sin((lok.hour - 8) / 24 * 4 * np.pi) + 10 * (lok.dayofweek < 5)
     prijs = 95 + 12 * _ar(rng, n, .999) + vraag - 75 * wind - 110 * zon + 5 * _ar(rng, n, .8)
+    gasdag = pd.date_range(t[0].normalize(), nu.tz_convert("UTC").normalize(), freq="D")
+    gas = pd.Series(35 + 8 * _ar(rng, len(gasdag), .98), gasdag)
+    prijs = np.where((wind < .22) & (zon < .1) & (lok.dayofweek < 5), prijs * 3, prijs)
     s = pd.Series(prijs, t)
     bekend = nu + pd.Timedelta(days=2 if pd.Timestamp.now(TZ).hour >= 13 else 1)
     hist = t < nu
-    return s[t < bekend], pd.DataFrame(archief, t)[hist], pd.DataFrame(live, t)[t >= nu - pd.Timedelta(days=2)]
+    return s[t < bekend], pd.DataFrame(archief, t)[hist], pd.DataFrame(live, t)[t >= nu - pd.Timedelta(days=2)], gas

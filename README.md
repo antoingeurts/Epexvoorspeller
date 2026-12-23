@@ -45,13 +45,19 @@ Op een Raspberry Pi of server, met cron:
 
 ## Hoe het model werkt
 
-De backtest vergelijkt twee rekenwijzen (vaste uitslagen, of uitslagen die meeschalen met het prijsniveau) en gebruikt de beste. Drie gradient-boostingmodellen (onderkant, midden, bovenkant) voorspellen het verschil met het gemiddelde prijsniveau van de laatste 7 dagen. Invoer: uur, weekdag, feestdagen in NL en Duitsland, seizoen, recente prijzen, en wind, zon en temperatuur op vier plekken in Nederland, op zee en in Duitsland. De band is met de backtest bijgesteld zodat ongeveer 80% van de uren erin hoort te vallen.
+De backtest vergelijkt vier rekenwijzen en gebruikt de beste: vaste uitslagen, meeschalen met het prijsniveau, meeschalen met de kosten van een gascentrale, en dat laatste plus het weer in zeven gebieden in Europa. Drie gradient-boostingmodellen (onderkant, midden, bovenkant) voorspellen het verschil met het gemiddelde prijsniveau van de laatste 7 dagen. Invoer: uur, weekdag, feestdagen in NL en Duitsland, seizoen, recente prijzen, en wind, zon en temperatuur op vier plekken in Nederland, op zee en in Duitsland. De band is met de backtest bijgesteld zodat ongeveer 80% van de uren erin hoort te vallen.
+
+## Gas en schaarste
+
+- **Gasprijs:** dagprijs van Trading Hub Europe, de Duitse gashandelsplaats. Die volgt de Nederlandse TTF op korte afstand en is zonder sleutel op te vragen. Investing.com verbiedt hergebruik van zijn koersen.
+- **Kosten gascentrale:** gasprijs / 50% rendement + 30 euro per MWh voor CO2. Die twee getallen zijn aannames, boven in `model.py` aan te passen.
+- **Piekwaarschuwing:** de kans dat minstens een uur duurder wordt dan 2,5 keer die kosten. Vanaf 30% verschijnt een melding. De backtest telt hoeveel pieken gezien zijn en hoe vaak het vals alarm was.
 
 ## Beperkingen
 
-- Storingen, kabeluitval en plotselinge gasprijssprongen ziet het model niet aankomen. Het gasniveau zit alleen indirect in de recente prijzen.
+- Storingen, kabeluitval en plotselinge gasprijssprongen ziet het model niet aankomen. Gasvoorraden en de beschikbaarheid van centrales kent het niet.
 - De markt werkt met kwartieren; dit model toont uurgemiddelden.
 - Vaste leveringskosten, netbeheerkosten en de jaarlijkse vermindering energiebelasting zitten niet in de prijs.
 - Open-Meteo is alleen gratis voor niet-commercieel gebruik.
 
-Bronnen: Energy-Charts / Bundesnetzagentur | SMARD.de (CC BY 4.0) en Open-Meteo (CC BY 4.0).
+Bronnen: Energy-Charts / Bundesnetzagentur | SMARD.de (CC BY 4.0) Trading Hub Europe en Open-Meteo (CC BY 4.0).

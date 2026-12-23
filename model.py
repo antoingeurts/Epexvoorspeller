@@ -6,14 +6,24 @@ import holidays
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
-from bronnen import LEADS, PLAATSEN, TZ, VARS
+from bronnen import LEADS, PLAATSEN, PLAATSEN_EU, TZ, VARS
 
 HORIZON = 7
 QUANTIELEN = (0.1, 0.5, 0.9)
 MIN_TRAIN = 200  # dagen
-# "vast": fout in euro's telt overal even zwaar. "mee": uitslagen schalen mee met het prijsniveau.
-VARIANTEN = ("vast", "mee")
+# vast:   uitslagen in euro's
+# mee:    uitslagen schalen mee met het prijsniveau van de laatste 28 dagen
+# gas:    uitslagen schalen mee met wat stroom uit een gascentrale kost
+# europa: als gas, plus wind, zon en temperatuur in zeven gebieden buiten NL en midden-Duitsland
+VARIANTEN = ("vast", "mee", "gas", "europa")
+# Ruwe kosten van stroom uit gas: 50% rendement en 30 euro/MWh voor CO2 (aanname, geen live prijs).
+RENDEMENT, CO2 = 0.5, 30
+SCHAARS = 2.5  # een uur boven 2,5x de gascentralekosten noemen we schaarste
+ALARM = 0.3    # vanaf deze kans waarschuwen
 
 
 def _per_dag(s, dagen):
@@ -50,13 +60,14 @@ def _vul_gaten(P):
 class Data:
     """Alle invoer als matrices. weer_live overschrijft het archief vanaf vandaag."""
 
-    def __init__(self, prijs, archief, live=None):
+    def __init__(self, prijs, archief, live=None, gas=None):
         lokaal = prijs.index.tz_convert(TZ).tz_localize(None).normalize()
         eind = lokaal.max() + pd.Timedelta(days=HORIZON + 1)
         self.dagen = pd.date_range(lokaal.min(), eind, freq="D")
         self.P = _per_dag(prijs, self.dagen)
         self.W = {}
-        for pl in PLAATSEN:
+        self.eu = f"{next(iter(PLAATSEN_EU))}_wind1" in archief
+        for pl in [*PLAATSEN, *(PLAATSEN_EU if self.eu else ())]:
             for v in VARS:
                 m = np.stack([_per_dag(archief[f"{pl}_{v}{k}"], self.dagen) for k in LEADS], -1)
                 if live is not None:
@@ -77,6 +88,22 @@ class Data:
         self.gaten = [str(d.date()) for d in self.dagen[:L + 1][~self.volledig[:L + 1]]]
         dag = pd.Series(self.V.mean(1))
         self.schaal = dag.rolling(28, min_periods=7).mean().clip(lower=20).to_numpy()
+        self.gas = None
+        if gas is not None:
+            g = gas.copy()
+            g.index = g.index.tz_localize(None).normalize()
+            # Op dag L is alleen de afgeronde gasdag L-1 zeker bekend.
+            self.gas = g.reindex(self.dagen).ffill(limit=10).shift(1).to_numpy(copy=True)
+            self.kosten = self.gas / RENDEMENT + CO2
+
+    def varianten(self):
+        """Alleen de rekenwijzen waarvoor alle data er is."""
+        L = self.laatste
+        heeft_gas = self.gas is not None and not np.isnan(self.gas[max(28, L - 400):L + 1]).any()
+        dagen = np.r_[max(0, L - 60):L, L + 1:L + HORIZON + 1]
+        heeft_eu = self.eu and all(np.isnan(self.W[pl, v][dagen]).mean() < 0.2
+                                   for pl in PLAATSEN_EU for v in VARS)
+        return ("vast", "mee") + (("gas",) if heeft_gas else ()) + (("europa",) if heeft_gas and heeft_eu else ())
 
     @property
     def laatste(self):
@@ -98,7 +125,8 @@ class Data:
         lead = min(k + 1, 7)
         week = np.stack([self.V[L - i] for i in range(7)])  # [7, n, 24]
         niveau = week.mean((0, 2))[:, None]
-        s = self.schaal[L][:, None] if variant == "mee" else np.ones((n, 1))
+        met_gas = variant in ("gas", "europa")
+        s = (self.kosten if met_gas else self.schaal)[L][:, None] if variant != "vast" else np.ones((n, 1))
         d = self.dagen[T]
         kol = lambda x: np.repeat(np.asarray(x, float).reshape(n, 1), 24, 1)
         X = [np.tile(np.arange(24.0), (n, 1)), kol(d.dayofweek), kol(self.vrij_nl[T]),
@@ -113,7 +141,34 @@ class Data:
             for g in (0, 1):
                 gem = np.mean([r[g] for r in ref], 0)
                 X += [doel[g], doel[g] - gem, kol(doel[g].mean(1)), kol((doel[g] - gem).mean(1))]
+        if met_gas:
+            X += [kol(self.gas[L]), niveau / s * np.ones((1, 24)),
+                  kol(self.gas[L] / np.nanmean([self.gas[L - i] for i in range(1, 8)], 0))]
+        if variant == "europa":
+            for v in VARS:
+                eu = lambda dag, ld: np.stack([self.W[p, v][dag, :, ld - 1] for p in self.W_plaatsen()])
+                doel = eu(T, lead)
+                gem = np.mean([eu(L - i, 1).mean(0) for i in range(7)], 0)
+                X += [doel.mean(0), doel.mean(0) - gem, kol(doel.mean((0, 2))), doel.max(0)]
         return np.stack(X, -1).reshape(n * 24, -1), np.repeat(niveau, 24), np.repeat(s, 24)
+
+    def W_plaatsen(self):
+        return [*PLAATSEN, *PLAATSEN_EU]
+
+    def schaarste(self, L, k):
+        """Dagkenmerken voor de kans op schaarste, en de uitkomst (nan als die nog onbekend is)."""
+        L = np.asarray(L)
+        T, lead = L + k, min(k + 1, 7)
+        dag = lambda v, d, ld: np.mean([self.W[p, v][d, :, ld - 1].mean(1) for p in self.W_plaatsen()], 0)
+        kern = lambda v: np.mean([self.W[p, v][T, :, lead - 1].mean(1) for p in PLAATSEN], 0)
+        wind, koud = dag("wind", T, lead), np.clip(18 - dag("temp", T, lead), 0, None)
+        werk = ((self.dagen[T].dayofweek < 5) & (self.vrij_nl[T] == 0)).astype(float)
+        kosten = self.kosten[L]
+        X = np.stack([np.log(wind + .02), np.log(kern("wind") + .02), dag("zon", T, lead), koud, werk,
+                      self.V[L].max(1) / kosten, np.mean([self.V[L - i].mean(1) for i in range(7)], 0) / kosten,
+                      np.full(len(L), float(k)), koud * (1 - wind)], -1)
+        y = np.where(self.volledig[T], self.P[T].max(1) > SCHAARS * self.kosten[T], np.nan)
+        return X, y
 
     def trainset(self, tot_dag, variant="vast"):
         """Alle voorbeelden waarvan de uitkomst uiterlijk op tot_dag bekend was."""
@@ -143,10 +198,49 @@ def voorspel(modellen, data, L, k, variant="vast"):
     return np.sort(uit, -1).reshape(len(L), 24, 3)
 
 
+def train_alarm(data, tot_dag):
+    """Kans dat minstens één uur boven de schaarstegrens uitkomt. None bij te weinig voorbeelden."""
+    X, y = [], []
+    for k in range(1, HORIZON + 1):
+        x, u = data.schaarste(np.arange(28, tot_dag - k + 1), k)
+        X.append(x)
+        y.append(u)
+    X, y = np.concatenate(X), np.concatenate(y)
+    goed = ~np.isnan(y) & ~np.isnan(X).any(1)
+    X, y = X[goed], y[goed]
+    if y.sum() < 5 * HORIZON:
+        return None
+    return make_pipeline(StandardScaler(), LogisticRegression(C=0.3, max_iter=2000)).fit(X, y)
+
+
+def alarmkans(m, data, L, k):
+    X, _ = data.schaarste(L, k)
+    kans = np.full(len(X), np.nan)
+    goed = ~np.isnan(X).any(1)
+    if m is not None and goed.any():
+        kans[goed] = m.predict_proba(X[goed])[:, 1]
+    return kans
+
+
+def backtest_alarm(data, dagen=180, hertrain=30):
+    eind = data.laatste
+    rijen = []
+    for blok in range(max(eind - dagen, MIN_TRAIN), eind, hertrain):
+        m = train_alarm(data, blok)
+        for k in range(1, HORIZON + 1):
+            L = np.arange(blok, min(blok + hertrain, eind - k + 1))
+            if len(L):
+                rijen.append(pd.DataFrame({"dag": data.dagen[L + k], "k": k, "kans": alarmkans(m, data, L, k),
+                                           "schaars": data.schaarste(L, k)[1]}))
+    return pd.concat(rijen, ignore_index=True).dropna()
+
+
 def controleer_weer(data, L, live=False):
     """Stop liever dan stilletjes zonder weer te voorspellen."""
     dagen = np.arange(L + 1, L + HORIZON + 1) if live else np.arange(max(0, L - 60), L)
     for (pl, v), m in data.W.items():
+        if pl not in PLAATSEN:
+            continue
         gat = np.isnan(m[dagen]).mean()
         if gat > 0.2:
             raise RuntimeError(f"Te weinig weerdata voor {pl}/{v}: {gat:.0%} ontbreekt")

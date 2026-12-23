@@ -1,6 +1,7 @@
 """Ophalen en bewaren van openbare data: EPEX-prijzen NL en weersverwachtingen."""
 import json
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pandas as pd
@@ -17,15 +18,21 @@ PLAATSEN = {
     "denoord": (53.8, 9.5),
     "demidden": (50.5, 9.5),
 }
+# Buurlanden: bij windstilte in heel Europa valt goedkope import weg.
+PLAATSEN_EU = {
+    "noordzee": (54.3, 6.5), "engeland": (53.5, 0.5), "frankrijk": (49.3, 2.8),
+    "denemarken": (56.0, 8.8), "polen": (52.8, 17.0), "dezuid": (48.6, 10.8),
+    "tsjechie": (49.5, 15.5),
+}
 VARS = {"wind": "wind_speed_100m", "zon": "shortwave_radiation", "temp": "temperature_2m"}
 LEADS = range(1, 8)
 
 
-def _get(url, params, pogingen=6):
+def _get(url, params, pogingen=6, tekst=False):
     for n in range(pogingen):
         try:
             r = requests.get(url, params=params, timeout=90,
-                             headers={"User-Agent": "epex-nl-voorspelling"})
+                             headers={"User-Agent": "epex-nl-voorspelling/1.1 (+https://github.com/antoingeurts/Epexvoorspeller)"})
         except requests.RequestException:
             if n == pogingen - 1:
                 raise
@@ -37,7 +44,7 @@ def _get(url, params, pogingen=6):
             continue
         if not r.ok:
             raise RuntimeError(f"{url} gaf {r.status_code}: {r.text[:300]}")
-        return r.json()
+        return r.content if tekst else r.json()
     raise RuntimeError(f"{url} bleef onbereikbaar na {pogingen} pogingen")
 
 
@@ -115,11 +122,53 @@ def prijzen():
     return df["prijs"]
 
 
+# ---------- gas ----------
+
+def lees_gas_xml(inhoud):
+    """Dagprijzen (gewogen beursgemiddelde per gasdag, EUR/MWh) uit de XML van Trading Hub Europe."""
+    def getal(t):
+        try:
+            return float((t or "").strip().replace(",", "."))
+        except ValueError:
+            return float("nan")
+    uit = {}
+    for e in ET.fromstring(inhoud).iter():
+        d = {c.tag.split("}")[-1]: c.text for c in e}
+        if not d.get("Gasday"):
+            continue
+        p = getal(d.get("VTPDailyAveragePrice"))
+        if p != p:  # geen gemiddelde: midden tussen de twee onbalansprijzen
+            p = (getal(d.get("PositiveEnergyImbalancePrice"))
+                 + getal(d.get("NegativeEnergyImbalancePrice"))) / 2
+        uit[pd.Timestamp(d["Gasday"].strip()[:10], tz="UTC")] = p
+    return pd.Series(uit, dtype=float, name="gas").dropna().sort_index()
+
+
+def gasprijs():
+    """Duitse beursprijs voor gas (THE). Volgt de Nederlandse TTF op korte afstand en is vrij toegankelijk."""
+    oud = _laad("gas.csv.gz")
+    vandaag = pd.Timestamp.now(TZ).tz_localize(None).normalize()
+    van = pd.Timestamp("2024-01-01")
+    if oud is not None and len(oud):
+        van = oud.index[-1].tz_localize(None) - pd.Timedelta(days=10)
+    nieuw = []
+    for a, b in _blokken(van, vandaag, 365):
+        s = lees_gas_xml(_get("https://api.tradinghub.eu/api/dataexport/xmlexport/PricesEnergyImbalance",
+                              {"startDate": str(a), "endDate": str(b)}, tekst=True))
+        nieuw.append(s.to_frame("gas"))
+        time.sleep(1)
+    df = _samen(oud, nieuw)
+    if not len(df):
+        raise RuntimeError("Geen gasprijzen ontvangen")
+    _bewaar(df, "gas.csv.gz")
+    return df["gas"]
+
+
 # ---------- weer ----------
 
 def _weer(url, plaats, suffixen, extra):
     """Eén locatie; valt terug op wind op 120 m als 100 m er niet is."""
-    lat, lon = PLAATSEN[plaats]
+    lat, lon = (PLAATSEN | PLAATSEN_EU)[plaats]
     laatste_fout = None
     for wind in ("wind_speed_100m", "wind_speed_120m"):
         namen = {f"{(wind if v == 'wind' else api)}{s}": f"{plaats}_{v}{k}"
@@ -142,9 +191,9 @@ def _weer(url, plaats, suffixen, extra):
     raise laatste_fout or RuntimeError(f"Geen winddata voor {plaats}")
 
 
-def weer_archief():
+def weer_archief(plaatsen=PLAATSEN, naam="weer.csv.gz"):
     """Wat 1 t/m 7 dagen vooraf VOORSPELD werd. Dat maakt een eerlijke backtest mogelijk."""
-    oud = _laad("weer.csv.gz")
+    oud = _laad(naam)
     gisteren = pd.Timestamp.now("UTC").tz_localize(None).normalize() - pd.Timedelta(days=1)
     van = pd.Timestamp(START)
     if oud is not None and len(oud):
@@ -153,18 +202,18 @@ def weer_archief():
     nieuw = []
     for a, b in _blokken(van, gisteren):
         delen = []
-        for plaats in PLAATSEN:
+        for plaats in plaatsen:
             delen.append(_weer("https://previous-runs-api.open-meteo.com/v1/forecast", plaats,
                                suffixen, {"start_date": str(a), "end_date": str(b)}))
             time.sleep(5 if (b - a).days > 30 else 0.5)
         blok = pd.concat(delen, axis=1)
         nieuw.append(blok.iloc[:-1])  # laatste uur mist straling door de verschuiving
     df = _samen(oud, nieuw)
-    _bewaar(df, "weer.csv.gz")
+    _bewaar(df, naam)
     return df
 
 
-def weer_nu():
+def weer_nu(plaatsen=PLAATSEN):
     """Actuele verwachting voor de komende 10 dagen (plus de afgelopen 2)."""
     return pd.concat([_weer("https://api.open-meteo.com/v1/forecast", p, [("", "")],
-                            {"forecast_days": 10, "past_days": 2}) for p in PLAATSEN], axis=1)
+                            {"forecast_days": 10, "past_days": 2}) for p in plaatsen], axis=1)

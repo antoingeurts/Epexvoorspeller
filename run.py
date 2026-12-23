@@ -17,6 +17,7 @@ import model as M
 from bronnen import TZ
 
 HIER = Path(__file__).parent
+PIEKDAGEN = pd.to_datetime(["2026-12-03", "2026-12-04", "2026-12-07"])
 DAGNAMEN = ["ma", "di", "wo", "do", "vr", "za", "zo"]
 
 
@@ -35,9 +36,26 @@ def r1(a):
 
 def doe_backtest(data, dagen, uitmap, demo):
     # Test elke rekenwijze en gebruik degene met de kleinste gemiddelde fout.
-    tests = {v: M.backtest(data, dagen, variant=v) for v in M.VARIANTEN}
+    tests = {v: M.backtest(data, dagen, variant=v) for v in data.varianten()}
     fout = {v: float((t["midden"] - t["werkelijk"]).abs().mean()) for v, t in tests.items()}
     variant = min(fout, key=fout.get)
+    piek = pd.DataFrame({v: t[t["dag"].isin(PIEKDAGEN)].groupby(["dag", "k"])["midden"].mean() for v, t in tests.items()})
+    if len(piek):
+        t = tests[variant]
+        piek["werkelijk"] = t[t["dag"].isin(PIEKDAGEN)].groupby(["dag", "k"])["werkelijk"].mean()
+        print("Piekdagen, daggemiddelde:", piek.round(0).to_string(), sep="\n")
+    alarm = None
+    if "europa" in tests:
+        al = M.backtest_alarm(data, dagen)
+        if len(al):
+            slaat = al["kans"] >= M.ALARM
+            print("Schaarstedagen met kans per dag vooruit:",
+                  al[al["schaars"] == 1].pivot_table(index="dag", columns="k", values="kans").round(2).to_string(), sep="\n")
+            alarm = [{"k": int(k), "schaars": int(g["schaars"].sum()),
+                      "gezien": int((slaat[g.index] & (g["schaars"] == 1)).sum()),
+                      "vals": int((slaat[g.index] & (g["schaars"] == 0)).sum()), "dagen": len(g)}
+                     for k, g in al.groupby("k")]
+            print("Waarschuwing:", *alarm, sep="\n")
     bt = tests[variant]
     print("Gemiddelde fout per rekenwijze:", {v: round(f, 2) for v, f in fout.items()}, "gekozen:", variant)
     bt.to_csv(uitmap / "backtest.csv", index=False, float_format="%.1f")
@@ -49,7 +67,7 @@ def doe_backtest(data, dagen, uitmap, demo):
     s = M.scores(bt)
     schrijf(uitmap / "backtest.json", {
         "gemaakt": pd.Timestamp.now(TZ).isoformat(timespec="minutes"), "demo": demo,
-        "variant": variant, "fout_per_variant": fout,
+        "variant": variant, "fout_per_variant": fout, "alarm": alarm,
         "van": str(bt["dag"].min().date()), "tot": str(bt["dag"].max().date()),
         "scores": s, "ritten": ritten[-90:]})
     print(pd.DataFrame(s).round(2).to_string(index=False))
@@ -77,6 +95,15 @@ def logboek(logfile, data, L, f):
             for k, g in log.groupby("k")]
 
 
+def extra(naam, haal):
+    """Aanvullende bron: als die uitvalt, draait het model door zonder."""
+    try:
+        return haal()
+    except Exception as e:
+        print(f"LET OP: {naam} niet beschikbaar ({type(e).__name__}: {str(e)[:200]})")
+        return None
+
+
 def melding(uit):
     """Optioneel: pushbericht via ntfy.sh zodra er nieuwe prijzen zijn."""
     kanaal = os.environ.get("NTFY_TOPIC", "").strip()
@@ -92,6 +119,10 @@ def melding(uit):
              f"Goedkoopste uren: {goedkoop}.\n"
              f"Voordeligste dag in de verwachting: {DAGNAMEN[t.dayofweek]} {t:%d-%m}, "
              f"rond {np.mean(beste['midden']) / 10:.1f} ct/kWh.")
+    alarm = [x for x in uit["dagen"] if x.get("kans", 0) >= M.ALARM]
+    if alarm:
+        tekst += "\nLet op, kans op extreem hoge prijzen: " + ", ".join(
+            f"{DAGNAMEN[pd.Timestamp(x['dag']).dayofweek]} {pd.Timestamp(x['dag']):%d-%m} ({x['kans']:.0%})" for x in alarm) + "."
     try:
         requests.post(f"https://ntfy.sh/{kanaal}", data=tekst.encode(), timeout=20,
                       headers={"Title": "Stroomprijs"}).raise_for_status()
@@ -109,11 +140,16 @@ def main():
 
     if a.demo:
         from demo import maak
-        prijs, archief, live = maak()
+        prijs, archief, live, gas = maak()
     else:
-        from bronnen import prijzen, weer_archief, weer_nu
+        from bronnen import PLAATSEN_EU, gasprijs, prijzen, weer_archief, weer_nu
         prijs, archief, live = prijzen(), weer_archief(), weer_nu()
-    data = M.Data(prijs, archief, live)
+        gas = extra("gasprijs", gasprijs)
+        eu = extra("weer in de buurlanden", lambda: (
+            weer_archief(PLAATSEN_EU, "weer_eu.csv.gz"), weer_nu(PLAATSEN_EU)))
+        if eu:
+            archief, live = pd.concat([archief, eu[0]], axis=1), pd.concat([live, eu[1]], axis=1)
+    data = M.Data(prijs, archief, live, gas)
     L = data.laatste
     if data.gaten:
         print("Dagen met ontbrekende prijzen (aangevuld als invoer):", ", ".join(data.gaten))
@@ -125,11 +161,17 @@ def main():
 
     oud = lees(uitmap / "backtest.json")
     leeftijd = (pd.Timestamp.now(TZ) - pd.Timestamp(oud["gemaakt"])).days if oud else 999
-    if a.backtest or leeftijd >= 7:
+    if a.backtest or leeftijd >= 7 or "alarm" not in oud:
         doe_backtest(data, a.backtest or 180, uitmap, a.demo)
     test = lees(uitmap / "backtest.json")
     marge = {s["k"]: s["marge"] for s in test["scores"]}
     variant = test.get("variant", "vast")
+    if variant not in data.varianten():  # bron tijdelijk weg: val terug op de beste andere rekenwijze
+        fout = test["fout_per_variant"]
+        variant = min(data.varianten(), key=lambda v: fout.get(v, 1e9))
+        print("Teruggevallen op rekenwijze", variant)
+    alarm = M.train_alarm(data, L) if "europa" in data.varianten() else None
+    kansen = {k: float(M.alarmkans(alarm, data, [L], k)[0]) for k in range(1, 8)} if alarm else {}
 
     modellen = M.train(data, L, variant)
     f = np.concatenate([voorspeld(modellen, data, L, k, marge, variant) for k in range(1, 8)])
@@ -141,10 +183,14 @@ def main():
             rij["midden"] = r1(data.V[i])
         else:
             rij |= dict(zip(("laag", "midden", "hoog"), (r1(f[i - L - 1, :, q]) for q in range(3))))
+            kans = kansen.get(i - L)
+            if kans is not None and not np.isnan(kans):
+                rij["kans"] = round(kans, 2)
         dagen.append(rij)
     vorige = lees(uitmap / "data.json").get("bekend_tot")
     uit = {"bijgewerkt": pd.Timestamp.now(TZ).isoformat(timespec="minutes"), "demo": a.demo,
-           "bekend_tot": str(data.dagen[L].date()), "dagen": dagen,
+           "bekend_tot": str(data.dagen[L].date()), "dagen": dagen, "variant": variant,
+           "gas": None if gas is None else {"dag": str(gas.index[-1].date()), "prijs": round(float(gas.iloc[-1]), 1)},
            "logboek": logboek((uitmap if a.demo else HIER / "data") / "logboek.csv", data, L, f)}
     schrijf(uitmap / "data.json", uit)
     if not a.demo and vorige != uit["bekend_tot"]:

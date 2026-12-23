@@ -33,6 +33,7 @@ svg text{fill:var(--zacht);font-size:12px}
 .tabel{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}
 th,td{text-align:right;padding:7px 4px;border-top:1px solid var(--lijn)}th{color:var(--zacht);font-weight:500;border:0;vertical-align:bottom}
 th:first-child,td:first-child{text-align:left}
+.piek{color:var(--fout)!important;font-weight:600}
 .let{border-left:4px solid var(--fout);border-radius:6px}
 summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--zacht);font-size:14px}
 a{color:var(--bekend)}footer{padding:16px 4px;font-size:13px;color:var(--zacht)}
@@ -58,7 +59,7 @@ a{color:var(--bekend)}footer{padding:16px 4px;font-size:13px;color:var(--zacht)}
 <p class="zacht" id="tm" role="status"></p>
 </form></details></section>
 <div id="app"><section><p>Laden…</p></section></div>
-<footer>Gemiddelde per uur. Zonder vaste kosten, netbeheer en de jaarlijkse vermindering energiebelasting. Prijzen: <a href="https://energy-charts.info">Energy-Charts</a>, Bundesnetzagentur | SMARD.de (CC BY 4.0). Weer: <a href="https://open-meteo.com">Open-Meteo</a> (CC BY 4.0).</footer>
+<footer>Gemiddelde per uur. Zonder vaste kosten, netbeheer en de jaarlijkse vermindering energiebelasting. Prijzen: <a href="https://energy-charts.info">Energy-Charts</a>, Bundesnetzagentur | SMARD.de (CC BY 4.0). Gas: <a href="https://www.tradinghub.eu">Trading Hub Europe</a>. Weer: <a href="https://open-meteo.com">Open-Meteo</a> (CC BY 4.0).</footer>
 </main>
 <script>
 const $=(s,e=document)=>e.querySelector(s), app=$('#app');
@@ -134,6 +135,7 @@ function dagplot(doel,d,uitlees){
     uitlees.textContent=`${uur(i)}: ${nl(d.midden[i])} ${eh()}`+(d.laag?` (${nl(d.laag[i])} tot ${nl(d.hoog[i])})`:'')};
   $('svg',doel).onpointermove=f;$('svg',doel).onpointerdown=f;
 }
+const VAR={vast:'Vaste uitslagen',mee:'Schaalt mee met stroomprijs',gas:'Met gasprijs',europa:'Met gasprijs en Europees weer'};
 const leg=(k,t)=>`<span><i style="background:${k}"></i>${t}</span>`;
 
 const opbouw=(p,dag)=>{const t=deel(dag),z=10*(t.opslag+t.eb);return`Beurs ${nl(p)}, opslag ${nl(10*t.opslag)}, belasting ${nl(10*t.eb)}, btw ${nl((p+z)*t.btw)}`};
@@ -146,12 +148,16 @@ function teken(){
   let h='';
   if(D.demo)h+='<section class="let"><p><b>Testdata.</b> Deze prijzen zijn verzonnen.</p></section>';
   if(oud>15)h+=`<section class="let"><p>Al ${Math.round(oud)} uur niet ververst. Controleer GitHub Actions.</p></section>`;
-  h+=`<section>${nu?`<p class="zacht">Nu, ${uur(N.uur)} tot ${uur((N.uur+1)%24)}</p><p class="nu"><b>${nl(nu.midden[N.uur])}</b> ${eh()}</p><p class="zacht">${T.aan?opbouw(kaal[0].midden[N.uur],N.dag):'Kale beursprijs'}</p>`:''}<p class="zacht">Prijzen bekend t/m ${kort(D.bekend_tot)}. Bijgewerkt ${bij}.</p></section>
+  const alarm=dg.filter(d=>d.kans>=.3);
+  if(alarm.length)h+=`<section class="let"><p><b>Let op, kans op extreem hoge prijzen</b></p><p>${alarm.map(d=>`${kort(d.dag)}: ${Math.round(d.kans*100)}%`).join('<br>')}</p><p class="zacht">Weinig wind en zon in Europa bij veel vraag. De piek kan dan ver boven de voorspelling uitkomen.</p></section>`;
+  h+=`<section>${nu?`<p class="zacht">Nu, ${uur(N.uur)} tot ${uur((N.uur+1)%24)}</p><p class="nu"><b>${nl(nu.midden[N.uur])}</b> ${eh()}</p><p class="zacht">${T.aan?opbouw(kaal[0].midden[N.uur],N.dag):'Kale beursprijs'}</p>`:''}<p class="zacht">Prijzen bekend t/m ${kort(D.bekend_tot)}. Bijgewerkt ${bij}.</p>${D.gas?`<p class="zacht">Gasprijs ${kort(D.gas.dag)}: € ${D.gas.prijs.toLocaleString("nl-NL")} per MWh, ongeveer ${Math.round(D.gas.prijs*.977)} ct per m³ (kaal).</p>`:""}</section>
   <section><h2>Komende dagen</h2><p class="zacht">${eh()} per uur, ${T.aan?"inclusief opslag, belasting en btw":"kale beursprijs"}</p><div id="g1"></div><p class="uitlees" id="u1"></p>
   <div class="legenda">${leg('var(--bekend)','Vastgesteld')}${leg('var(--verwacht)','Voorspeld, met 80%-band')}</div></section>
   <section><h2 id="dt"></h2><p class="zacht" id="ds"></p><div id="g2"></div><p class="uitlees" id="u2"></p><div id="lijst" style="margin-top:8px"></div></section>`;
   h+=B?`<section><h2>Hoe goed is het model?</h2><p class="zacht">Backtest van ${kort(B.van)} t/m ${kort(B.tot)}. Gemiddelde fout per uur in ${eh()}, kale beursprijs. “Vorige week” neemt simpelweg de prijs van een week eerder.</p><div class="tabel"><table><thead><tr><th>Dagen vooruit</th><th>Model</th><th>Vorige week</th><th>Voordeel benut</th></tr></thead><tbody>${B.scores.map(s=>`<tr><td>${s.k}</td><td><b>${nl(s.mae,ct?2:1)}</b></td><td>${nl(s.mae_simpel,ct?2:1)}</td><td>${Math.round(s.benut*100)}%</td></tr>`).join('')}</tbody></table></div>
   <p class="zacht" style="margin-top:8px">Voordeel benut: hoeveel van de maximale besparing je haalt door de 4 uren te kiezen die het model het goedkoopst noemt.</p>
+  ${B.fout_per_variant?`<details><summary>Welke rekenwijze werkt het best?</summary><table><thead><tr><th>Rekenwijze</th><th>Fout</th></tr></thead><tbody>${Object.entries(B.fout_per_variant).sort((a,b)=>a[1]-b[1]).map(([v,f])=>`<tr><td>${v===B.variant?'<b>'+(VAR[v]||v)+'</b> (in gebruik)':VAR[v]||v}</td><td>${nl(f,ct?2:1)}</td></tr>`).join('')}</tbody></table></details>`:''}
+  ${B.alarm?`<details><summary>Hoe betrouwbaar is de piekwaarschuwing?</summary><p class="zacht">Schaarste is hier: minstens één uur duurder dan 2,5 keer de geschatte kosten van een gascentrale.</p><table><thead><tr><th>Dagen vooruit</th><th>Schaarste&shy;dagen</th><th>Op tijd gezien</th><th>Vals alarm</th></tr></thead><tbody>${B.alarm.map(s=>`<tr><td>${s.k}</td><td>${s.schaars}</td><td>${s.gezien}</td><td>${s.vals}</td></tr>`).join('')}</tbody></table></details>`:''}
   ${D.logboek.length?`<details><summary>Score van de echte voorspellingen</summary><table><thead><tr><th>Dagen vooruit</th><th>Gemeten dagen</th><th>Fout</th></tr></thead><tbody>${D.logboek.map(s=>`<tr><td>${s.k}</td><td>${s.dagen}</td><td>${nl(s.mae,ct?2:1)}</td></tr>`).join('')}</tbody></table></details>`:''}</section>
   <section><h2>Kijk terug</h2><p class="zacht">Kies een moment en vergelijk de voorspelling met wat het werd. Kale beursprijs.</p>
   <select id="rit" aria-label="Prijzen bekend tot en met">${B.ritten.map((r,i)=>`<option value="${i}">Bekend t/m ${kort(r.bekend_tot)}</option>`).reverse().join('')}</select>
@@ -160,7 +166,7 @@ function teken(){
   app.innerHTML=h;
   const vul=(c,wel)=>dg.flatMap(d=>d.bekend===wel?d[c]:Array(24).fill(null));
   lijnplot($('#g1'),{dagen:dg.map(d=>d.dag),nu:nu?N.uur:null,uitlees:$('#u1'),reeksen:[{naam:'vastgesteld',kleur:'var(--bekend)',p:vul('midden',true)},{naam:'voorspeld',kleur:'var(--verwacht)',p:vul('midden',false)}],band:{lo:vul('laag',false),hi:vul('hoog',false)}});
-  $('#lijst').innerHTML=dg.map((d,i)=>{const[a,b]=blok(d.midden);return`<button type="button" class="dag" data-i="${i}"><span><strong>${kort(d.dag)}</strong></span><span><small>${d.bekend?'Vastgesteld':'Voorspeld'}</small><small>Goedkoopst ${a} tot ${b}u</small></span><span class="r"><strong>${nl(gem(d.midden))}</strong><small>${nl(Math.min(...d.midden))} tot ${nl(Math.max(...d.midden))}</small></span></button>`}).join('');
+  $('#lijst').innerHTML=dg.map((d,i)=>{const[a,b]=blok(d.midden);return`<button type="button" class="dag" data-i="${i}"><span><strong>${kort(d.dag)}</strong></span><span><small>${d.bekend?'Vastgesteld':'Voorspeld'}</small><small>Goedkoopst ${a} tot ${b}u</small>${d.kans>=.3?`<small class="piek">⚠ Piekkans ${Math.round(d.kans*100)}%</small>`:''}</span><span class="r"><strong>${nl(gem(d.midden))}</strong><small>${nl(Math.min(...d.midden))} tot ${nl(Math.max(...d.midden))}</small></span></button>`}).join('');
   const kies=i=>{gekozen=i;const d=dg[i];$('#dt').textContent=lang(d.dag);$('#ds').textContent=`${d.bekend?'Vastgesteld':'Voorspeld'}, gemiddeld ${nl(gem(d.midden))} ${eh()}`;dagplot($('#g2'),d,$('#u2'));document.querySelectorAll('.dag').forEach((b,j)=>b.setAttribute('aria-pressed',j===i))};
   document.querySelectorAll('.dag').forEach(b=>b.onclick=()=>{kies(+b.dataset.i);$('#dt').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'center'})});
   kies(gekozen);
