@@ -51,6 +51,7 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Ophalen en voorspellen
         env:
+          PYTHONUNBUFFERED: "1"
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           BACKTEST: ${{ inputs.backtest_dagen || '0' }}
         run: python run.py --backtest "$BACKTEST"

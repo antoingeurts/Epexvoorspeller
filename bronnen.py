@@ -98,6 +98,12 @@ def prijzen():
     van = pd.Timestamp(START)
     if oud is not None and len(oud):
         van = oud.index[-1].tz_convert(TZ).tz_localize(None).normalize() - pd.Timedelta(days=3)
+        # Dagen die eerder onvolledig waren opnieuw proberen, tot 30 dagen terug.
+        dag = oud.index.tz_convert(TZ).tz_localize(None).normalize()
+        venster = pd.date_range(max(dag.min(), vandaag - pd.Timedelta(days=30)), dag.max(), freq="D")
+        gaten = venster[pd.Series(1, dag).groupby(level=0).sum().reindex(venster, fill_value=0) < 23]
+        if len(gaten):
+            van = min(van, gaten[0])
     nieuw = []
     for i, (a, b) in enumerate(_blokken(van, vandaag + pd.Timedelta(days=1))):
         if i:

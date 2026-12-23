@@ -45,7 +45,7 @@ Op een Raspberry Pi of server, met cron:
 
 ## Hoe het model werkt
 
-Drie gradient-boostingmodellen (onderkant, midden, bovenkant) voorspellen het verschil met het gemiddelde prijsniveau van de laatste 7 dagen. Invoer: uur, weekdag, feestdagen in NL en Duitsland, seizoen, recente prijzen, en wind, zon en temperatuur op vier plekken in Nederland, op zee en in Duitsland. De band is met de backtest bijgesteld zodat ongeveer 80% van de uren erin hoort te vallen.
+De backtest vergelijkt twee rekenwijzen (vaste uitslagen, of uitslagen die meeschalen met het prijsniveau) en gebruikt de beste. Drie gradient-boostingmodellen (onderkant, midden, bovenkant) voorspellen het verschil met het gemiddelde prijsniveau van de laatste 7 dagen. Invoer: uur, weekdag, feestdagen in NL en Duitsland, seizoen, recente prijzen, en wind, zon en temperatuur op vier plekken in Nederland, op zee en in Duitsland. De band is met de backtest bijgesteld zodat ongeveer 80% van de uren erin hoort te vallen.
 
 ## Beperkingen
 

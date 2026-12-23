@@ -34,7 +34,12 @@ def r1(a):
 
 
 def doe_backtest(data, dagen, uitmap, demo):
-    bt = M.backtest(data, dagen)
+    # Test elke rekenwijze en gebruik degene met de kleinste gemiddelde fout.
+    tests = {v: M.backtest(data, dagen, variant=v) for v in M.VARIANTEN}
+    fout = {v: float((t["midden"] - t["werkelijk"]).abs().mean()) for v, t in tests.items()}
+    variant = min(fout, key=fout.get)
+    bt = tests[variant]
+    print("Gemiddelde fout per rekenwijze:", {v: round(f, 2) for v, f in fout.items()}, "gekozen:", variant)
     bt.to_csv(uitmap / "backtest.csv", index=False, float_format="%.1f")
     ritten = []
     for L, g in bt.groupby("bekend_tot"):
@@ -44,6 +49,7 @@ def doe_backtest(data, dagen, uitmap, demo):
     s = M.scores(bt)
     schrijf(uitmap / "backtest.json", {
         "gemaakt": pd.Timestamp.now(TZ).isoformat(timespec="minutes"), "demo": demo,
+        "variant": variant, "fout_per_variant": fout,
         "van": str(bt["dag"].min().date()), "tot": str(bt["dag"].max().date()),
         "scores": s, "ritten": ritten[-90:]})
     print(pd.DataFrame(s).round(2).to_string(index=False))
@@ -66,7 +72,7 @@ def logboek(logfile, data, L, f):
     werkelijk = pd.Series(data.P.ravel(), index=pd.MultiIndex.from_product(
         [data.dagen.strftime("%Y-%m-%d"), range(24)]))
     log = log.assign(w=werkelijk.reindex(pd.MultiIndex.from_frame(log[["dag", "uur"]])).to_numpy())
-    log = log.dropna()
+    log = log.dropna(subset=["w"])
     return [{"k": int(k), "dagen": len(g) // 24, "mae": round(float((g["midden"] - g["w"]).abs().mean()), 1)}
             for k, g in log.groupby("k")]
 
@@ -109,6 +115,8 @@ def main():
         prijs, archief, live = prijzen(), weer_archief(), weer_nu()
     data = M.Data(prijs, archief, live)
     L = data.laatste
+    if data.gaten:
+        print("Dagen met ontbrekende prijzen (aangevuld als invoer):", ", ".join(data.gaten))
     vandaag = pd.Timestamp.now(TZ).tz_localize(None).normalize()
     if data.dagen[L] < vandaag:
         raise RuntimeError(f"Prijzen lopen maar tot {data.dagen[L].date()}; bron heeft vertraging")
@@ -119,16 +127,18 @@ def main():
     leeftijd = (pd.Timestamp.now(TZ) - pd.Timestamp(oud["gemaakt"])).days if oud else 999
     if a.backtest or leeftijd >= 7:
         doe_backtest(data, a.backtest or 180, uitmap, a.demo)
-    marge = {s["k"]: s["marge"] for s in lees(uitmap / "backtest.json")["scores"]}
+    test = lees(uitmap / "backtest.json")
+    marge = {s["k"]: s["marge"] for s in test["scores"]}
+    variant = test.get("variant", "vast")
 
-    modellen = M.train(data, L)
-    f = np.concatenate([voorspeld(modellen, data, L, k, marge) for k in range(1, 8)])
+    modellen = M.train(data, L, variant)
+    f = np.concatenate([voorspeld(modellen, data, L, k, marge, variant) for k in range(1, 8)])
     dagen = []
     for i in range(max(0, int(np.searchsorted(data.dagen, vandaag))), L + 8):
         bekend = i <= L
         rij = {"dag": str(data.dagen[i].date()), "bekend": bekend}
         if bekend:
-            rij["midden"] = r1(data.P[i])
+            rij["midden"] = r1(data.V[i])
         else:
             rij |= dict(zip(("laag", "midden", "hoog"), (r1(f[i - L - 1, :, q]) for q in range(3))))
         dagen.append(rij)
@@ -142,8 +152,8 @@ def main():
     print(f"Klaar. Prijzen bekend t/m {uit['bekend_tot']}, voorspeld t/m {dagen[-1]['dag']}.")
 
 
-def voorspeld(modellen, data, L, k, marge):
-    f = M.voorspel(modellen, data, np.array([L]), k)
+def voorspeld(modellen, data, L, k, marge, variant):
+    f = M.voorspel(modellen, data, np.array([L]), k, variant)
     m = marge.get(k, 0)
     f[..., 0] = np.minimum(f[..., 0] - m, f[..., 1])
     f[..., 2] = np.maximum(f[..., 2] + m, f[..., 1])
