@@ -1,6 +1,6 @@
 # Stroomprijs NL: 7 dagen vooruit
 
-Voorspelt de Nederlandse day-aheadprijs (EPEX) per uur, 1 tot 7 dagen na de laatst bekende dag. Een GitHub-workflow ververst alles zes keer per dag en zet het op een webpagina.
+Voorspelt de Nederlandse day-aheadprijs (EPEX) per uur, 1 tot 7 dagen na de laatst bekende dag. Een GitHub-workflow ververst alles acht keer per dag en zet het op een webpagina.
 
 ## Online zetten (computer, ongeveer 15 minuten)
 
@@ -22,7 +22,7 @@ Open bovenaan het dashboard **Jouw tarief** en vul de opslag van je leverancier 
 
 ## Verversen aanpassen
 
-De tijden staan in `.github/workflows/update.yml`, in Nederlandse tijd: 06:17, 10:17, 13:17, 14:17, 16:17 en 20:17. Voeg regels toe of haal ze weg. GitHub start geplande taken soms later, of slaat er een over. Tussendoor kun je altijd zelf op **Run workflow** tikken.
+De tijden staan in `.github/workflows/update.yml`, in Nederlandse tijd: 06:17, 10:17, elk uur van 13:10 t/m 17:10, en 20:17. Voeg regels toe of haal ze weg. GitHub start geplande taken soms later, of slaat er een over. Tussendoor kun je altijd zelf op **Run workflow** tikken.
 
 ## Backtest
 
@@ -41,7 +41,7 @@ De tijden staan in `.github/workflows/update.yml`, in Nederlandse tijd: 06:17, 1
 
 Op een Raspberry Pi of server, met cron:
 
-    17 6,10,13,14,16,20 * * * cd /pad/naar/epex-nl && python3 run.py >> run.log 2>&1
+    10 6,10,13-17,20 * * * cd /pad/naar/epex-nl && python3 run.py >> run.log 2>&1
 
 ## Hoe het model werkt
 

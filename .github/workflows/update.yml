@@ -6,11 +6,7 @@ on:
       timezone: "Europe/Amsterdam"
     - cron: "17 10 * * *"
       timezone: "Europe/Amsterdam"
-    - cron: "17 13 * * *"
-      timezone: "Europe/Amsterdam"
-    - cron: "17 14 * * *"
-      timezone: "Europe/Amsterdam"
-    - cron: "17 16 * * *"
+    - cron: "10 13-17 * * *"   # 13:10, 14:10, 15:10, 16:10 en 17:10
       timezone: "Europe/Amsterdam"
     - cron: "17 20 * * *"
       timezone: "Europe/Amsterdam"
