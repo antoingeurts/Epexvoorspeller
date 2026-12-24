@@ -47,7 +47,7 @@ a{color:var(--bekend)}footer{padding:16px 4px;font-size:13px;color:var(--zacht)}
 </head>
 <body>
 <main>
-<header><h1>Stroomprijs NL</h1><button id="eenheid" type="button"></button></header>
+<header><div><h1>Stroomprijs NL</h1><p class="zacht" id="ververst"></p></div><button id="eenheid" type="button"></button></header>
 <section id="tarief"><details><summary><b>Jouw tarief</b><small id="ts"></small></summary>
 <form onsubmit="return false">
 <label class="vink"><input type="checkbox" id="aan"> Reken met opslag, belasting en btw</label>
@@ -139,18 +139,26 @@ const VAR={vast:'Vaste uitslagen',mee:'Schaalt mee met stroomprijs',gas:'Met gas
 const leg=(k,t)=>`<span><i style="background:${k}"></i>${t}</span>`;
 
 const opbouw=(p,dag)=>{const t=deel(dag),z=10*(t.opslag+t.eb);return`Beurs ${nl(p)}, opslag ${nl(10*t.opslag)}, belasting ${nl(10*t.eb)}, btw ${nl((p+z)*t.btw)}`};
+function ververst(){
+  if(!D)return;
+  const t=new Date(D.bijgewerkt),m=Math.max(0,Math.round((Date.now()-t)/6e4)),z={timeZone:'Europe/Amsterdam'};
+  const dag=t.toLocaleDateString('nl-NL',{...z,weekday:'short',day:'numeric',month:'short'}),tijd=t.toLocaleTimeString('nl-NL',{...z,hour:'2-digit',minute:'2-digit'});
+  $('#ververst').textContent=`Laatst ververst: ${dag} ${tijd} (${m<1?'zojuist':m<60?m+' min geleden':Math.floor(m/60)+' uur geleden'})`;
+}
+setInterval(ververst,6e4);
 function teken(){
+  ververst();
   $('#eenheid').textContent=eh();$('#eenheid').setAttribute('aria-label','Wissel eenheid, nu '+eh());
   const N=nlNu(),kaal=D.dagen.filter(d=>d.dag>=N.dag),dg=kaal.map(metTarief),nu=dg[0]&&dg[0].dag===N.dag?dg[0]:null;
   if(!dg.length){app.innerHTML='<section class="let"><p>De voorspelling is verlopen. Start de workflow opnieuw via GitHub Actions.</p></section>';return}
   gekozen=Math.min(gekozen,dg.length-1);
-  const oud=(Date.now()-new Date(D.bijgewerkt))/36e5, bij=new Date(D.bijgewerkt).toLocaleString('nl-NL',{weekday:'short',hour:'2-digit',minute:'2-digit'});
+  const oud=(Date.now()-new Date(D.bijgewerkt))/36e5;
   let h='';
   if(D.demo)h+='<section class="let"><p><b>Testdata.</b> Deze prijzen zijn verzonnen.</p></section>';
   if(oud>15)h+=`<section class="let"><p>Al ${Math.round(oud)} uur niet ververst. Controleer GitHub Actions.</p></section>`;
   const alarm=dg.filter(d=>d.kans>=.3);
   if(alarm.length)h+=`<section class="let"><p><b>Let op, kans op extreem hoge prijzen</b></p><p>${alarm.map(d=>`${kort(d.dag)}: ${Math.round(d.kans*100)}%`).join('<br>')}</p><p class="zacht">Weinig wind en zon bij veel vraag. De piek kan dan ver boven de voorspelling uitkomen.</p></section>`;
-  h+=`<section>${nu?`<p class="zacht">Nu, ${uur(N.uur)} tot ${uur((N.uur+1)%24)}</p><p class="nu"><b>${nl(nu.midden[N.uur])}</b> ${eh()}</p><p class="zacht">${T.aan?opbouw(kaal[0].midden[N.uur],N.dag):'Kale beursprijs'}</p>`:''}<p class="zacht">Prijzen bekend t/m ${kort(D.bekend_tot)}. Bijgewerkt ${bij}.</p>${D.gas?`<p class="zacht">Gasprijs ${kort(D.gas.dag)}: € ${D.gas.prijs.toLocaleString("nl-NL")} per MWh, ongeveer ${Math.round(D.gas.prijs*.977)} ct per m³ (kaal).</p>`:""}</section>
+  h+=`<section>${nu?`<p class="zacht">Nu, ${uur(N.uur)} tot ${uur((N.uur+1)%24)}</p><p class="nu"><b>${nl(nu.midden[N.uur])}</b> ${eh()}</p><p class="zacht">${T.aan?opbouw(kaal[0].midden[N.uur],N.dag):'Kale beursprijs'}</p>`:''}<p class="zacht">Prijzen bekend t/m ${kort(D.bekend_tot)}.</p>${D.gas?`<p class="zacht">Gasprijs ${kort(D.gas.dag)}: € ${D.gas.prijs.toLocaleString("nl-NL")} per MWh, ongeveer ${Math.round(D.gas.prijs*.977)} ct per m³ (kaal).</p>`:""}</section>
   <section><h2>Komende dagen</h2><p class="zacht">${eh()} per uur, ${T.aan?"inclusief opslag, belasting en btw":"kale beursprijs"}</p><div id="g1"></div><p class="uitlees" id="u1"></p>
   <div class="legenda">${leg('var(--bekend)','Vastgesteld')}${leg('var(--verwacht)','Voorspeld, met 80%-band')}</div></section>
   <section><h2 id="dt"></h2><p class="zacht" id="ds"></p><div id="g2"></div><p class="uitlees" id="u2"></p><div id="lijst" style="margin-top:8px"></div></section>`;
