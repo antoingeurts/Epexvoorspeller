@@ -28,10 +28,10 @@ VARS = {"wind": "wind_speed_100m", "zon": "shortwave_radiation", "temp": "temper
 LEADS = range(1, 8)
 
 
-def _get(url, params, pogingen=6, tekst=False):
+def _get(url, params, pogingen=6, tekst=False, wachttijd=90):
     for n in range(pogingen):
         try:
-            r = requests.get(url, params=params, timeout=90,
+            r = requests.get(url, params=params, timeout=wachttijd,
                              headers={"User-Agent": "epex-nl-voorspelling/1.1 (+https://github.com/antoingeurts/Epexvoorspeller)"})
         except requests.RequestException:
             if n == pogingen - 1:
@@ -62,14 +62,32 @@ def lees_prijs_json(j):
                      name="prijs", dtype=float).dropna()
 
 
+def _smard(start, eind):
+    """Reserve: dezelfde prijzen rechtstreeks bij de Bundesnetzagentur (256 = Nederland), per week."""
+    basis = "https://www.smard.de/app/chart_data/256/DE"
+    van = pd.Timestamp(start, tz=TZ)
+    tot = pd.Timestamp(eind, tz=TZ) + pd.Timedelta(days=1)
+    weken = _get(f"{basis}/index_quarterhour.json", {}, pogingen=3)["timestamps"]
+    rijen = []
+    for w in weken:
+        begin = pd.Timestamp(w, unit="ms", tz="UTC")
+        if begin < tot and begin + pd.Timedelta(days=8) > van:
+            rijen += _get(f"{basis}/256_DE_quarterhour_{w}.json", {}, pogingen=3)["series"]
+            time.sleep(0.3)
+    s = pd.Series([r[1] for r in rijen], dtype=float, name="prijs",
+                  index=pd.to_datetime([r[0] for r in rijen], unit="ms", utc=True)).dropna()
+    s = s[~s.index.duplicated(keep="last")].sort_index()
+    return s[(s.index >= van) & (s.index < tot)]
+
+
 def _prijs_blok(start, eind):
-    basis = "https://api.energy-charts.info"
     params = {"bzn": "NL", "start": str(start), "end": str(eind)}
     try:
-        return lees_prijs_json(_get(f"{basis}/v2/price", params))
-    except (RuntimeError, KeyError, ValueError):
-        time.sleep(31)
-        return lees_prijs_json(_get(f"{basis}/price", params))
+        return lees_prijs_json(_get("https://api.energy-charts.info/v2/price", params,
+                                    pogingen=2, wachttijd=45))
+    except Exception as e:
+        print(f"Energy-Charts niet bereikbaar ({type(e).__name__}); prijzen via SMARD")
+        return _smard(start, eind)
 
 
 def _laad(naam):
@@ -115,7 +133,13 @@ def prijzen():
     for i, (a, b) in enumerate(_blokken(van, vandaag + pd.Timedelta(days=1))):
         if i:
             time.sleep(31)  # limiet van Energy-Charts: 2 verzoeken per minuut
-        s = _prijs_blok(a, b)
+        try:
+            s = _prijs_blok(a, b)
+        except Exception as e:
+            if oud is None:
+                raise
+            print(f"LET OP: beide prijsbronnen onbereikbaar ({type(e).__name__}); eerder opgehaalde prijzen gebruikt")
+            break
         nieuw.append(s.resample("1h").mean().dropna().to_frame("prijs"))
     df = _samen(oud, nieuw)
     _bewaar(df, "prijzen.csv.gz")

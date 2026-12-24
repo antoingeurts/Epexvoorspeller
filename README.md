@@ -60,4 +60,6 @@ De backtest vergelijkt vier rekenwijzen en gebruikt de beste: vaste uitslagen, m
 - Vaste leveringskosten, netbeheerkosten en de jaarlijkse vermindering energiebelasting zitten niet in de prijs.
 - Open-Meteo is alleen gratis voor niet-commercieel gebruik.
 
+Ligt Energy-Charts eruit, dan komen de prijzen rechtstreeks van SMARD. Vallen de gas- of buurlandbronnen weg, dan rekent het model tijdelijk zonder verder.
+
 Bronnen: Energy-Charts / Bundesnetzagentur | SMARD.de (CC BY 4.0) Trading Hub Europe en Open-Meteo (CC BY 4.0).
