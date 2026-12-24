@@ -53,6 +53,8 @@ De backtest vergelijkt vier rekenwijzen en gebruikt de beste: vaste uitslagen, m
 - **Kosten gascentrale:** gasprijs / 50% rendement + 30 euro per MWh voor CO2. Die twee getallen zijn aannames, boven in `model.py` aan te passen.
 - **Piekwaarschuwing:** de kans dat minstens een uur duurder wordt dan 2,5 keer die kosten. Vanaf 30% verschijnt een melding. De backtest telt hoeveel pieken gezien zijn en hoe vaak het vals alarm was.
 
+- **Weer in Europa:** de historie komt in stukjes binnen vanwege de daglimiet van Open-Meteo. Zodra die compleet is, test de backtest vanzelf of het helpt en schakelt alleen over als de fout daalt.
+
 ## Beperkingen
 
 - Storingen, kabeluitval en plotselinge gasprijssprongen ziet het model niet aankomen. Gasvoorraden en de beschikbaarheid van centrales kent het niet.

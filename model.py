@@ -10,7 +10,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from bronnen import LEADS, PLAATSEN, PLAATSEN_EU, TZ, VARS
+from bronnen import LEADS, PLAATSEN, PLAATSEN_EU, TZ, VARS, VARS_EU
 
 HORIZON = 7
 QUANTIELEN = (0.1, 0.5, 0.9)
@@ -18,7 +18,7 @@ MIN_TRAIN = 200  # dagen
 # vast:   uitslagen in euro's
 # mee:    uitslagen schalen mee met het prijsniveau van de laatste 28 dagen
 # gas:    uitslagen schalen mee met wat stroom uit een gascentrale kost
-# europa: als gas, plus wind, zon en temperatuur in zeven gebieden buiten NL en midden-Duitsland
+# europa: als gas, plus wind en zon in zeven gebieden buiten NL en midden-Duitsland
 VARIANTEN = ("vast", "mee", "gas", "europa")
 # Ruwe kosten van stroom uit gas: 50% rendement en 30 euro/MWh voor CO2 (aanname, geen live prijs).
 RENDEMENT, CO2 = 0.5, 30
@@ -68,7 +68,7 @@ class Data:
         self.W = {}
         self.eu = f"{next(iter(PLAATSEN_EU))}_wind1" in archief
         for pl in [*PLAATSEN, *(PLAATSEN_EU if self.eu else ())]:
-            for v in VARS:
+            for v in VARS if pl in PLAATSEN else VARS_EU:
                 m = np.stack([_per_dag(archief[f"{pl}_{v}{k}"], self.dagen) for k in LEADS], -1)
                 if live is not None:
                     nu = _per_dag(live[f"{pl}_{v}"], self.dagen)[..., None]
@@ -102,7 +102,7 @@ class Data:
         heeft_gas = self.gas is not None and not np.isnan(self.gas[max(28, L - 400):L + 1]).any()
         dagen = np.r_[max(0, L - 60):L, L + 1:L + HORIZON + 1]
         heeft_eu = self.eu and all(np.isnan(self.W[pl, v][dagen]).mean() < 0.2
-                                   for pl in PLAATSEN_EU for v in VARS)
+                                   for pl in PLAATSEN_EU for v in VARS_EU)
         return ("vast", "mee") + (("gas",) if heeft_gas else ()) + (("europa",) if heeft_gas and heeft_eu else ())
 
     @property
@@ -145,7 +145,7 @@ class Data:
             X += [kol(self.gas[L]), niveau / s * np.ones((1, 24)),
                   kol(self.gas[L] / np.nanmean([self.gas[L - i] for i in range(1, 8)], 0))]
         if variant == "europa":
-            for v in VARS:
+            for v in VARS_EU:
                 eu = lambda dag, ld: np.stack([self.W[p, v][dag, :, ld - 1] for p in self.W_plaatsen()])
                 doel = eu(T, lead)
                 gem = np.mean([eu(L - i, 1).mean(0) for i in range(7)], 0)
@@ -153,13 +153,13 @@ class Data:
         return np.stack(X, -1).reshape(n * 24, -1), np.repeat(niveau, 24), np.repeat(s, 24)
 
     def W_plaatsen(self):
-        return [*PLAATSEN, *PLAATSEN_EU]
+        return [*PLAATSEN, *(PLAATSEN_EU if self.eu else ())]
 
     def schaarste(self, L, k):
         """Dagkenmerken voor de kans op schaarste, en de uitkomst (nan als die nog onbekend is)."""
         L = np.asarray(L)
         T, lead = L + k, min(k + 1, 7)
-        dag = lambda v, d, ld: np.mean([self.W[p, v][d, :, ld - 1].mean(1) for p in self.W_plaatsen()], 0)
+        dag = lambda v, d, ld: np.mean([self.W[p, v][d, :, ld - 1].mean(1) for p in (PLAATSEN if v == "temp" else self.W_plaatsen())], 0)
         kern = lambda v: np.mean([self.W[p, v][T, :, lead - 1].mean(1) for p in PLAATSEN], 0)
         wind, koud = dag("wind", T, lead), np.clip(18 - dag("temp", T, lead), 0, None)
         werk = ((self.dagen[T].dayofweek < 5) & (self.vrij_nl[T] == 0)).astype(float)

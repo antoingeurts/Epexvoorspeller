@@ -45,7 +45,7 @@ def doe_backtest(data, dagen, uitmap, demo):
         piek["werkelijk"] = t[t["dag"].isin(PIEKDAGEN)].groupby(["dag", "k"])["werkelijk"].mean()
         print("Piekdagen, daggemiddelde:", piek.round(0).to_string(), sep="\n")
     alarm = None
-    if "europa" in tests:
+    if "gas" in tests:
         al = M.backtest_alarm(data, dagen)
         if len(al):
             slaat = al["kans"] >= M.ALARM
@@ -142,11 +142,10 @@ def main():
         from demo import maak
         prijs, archief, live, gas = maak()
     else:
-        from bronnen import PLAATSEN_EU, gasprijs, prijzen, weer_archief, weer_nu
+        from bronnen import gasprijs, prijzen, weer_archief, weer_buurlanden, weer_nu
         prijs, archief, live = prijzen(), weer_archief(), weer_nu()
         gas = extra("gasprijs", gasprijs)
-        eu = extra("weer in de buurlanden", lambda: (
-            weer_archief(PLAATSEN_EU, "weer_eu.csv.gz"), weer_nu(PLAATSEN_EU)))
+        eu = extra("weer in de buurlanden", weer_buurlanden)
         if eu:
             archief, live = pd.concat([archief, eu[0]], axis=1), pd.concat([live, eu[1]], axis=1)
     data = M.Data(prijs, archief, live, gas)
@@ -161,7 +160,8 @@ def main():
 
     oud = lees(uitmap / "backtest.json")
     leeftijd = (pd.Timestamp.now(TZ) - pd.Timestamp(oud["gemaakt"])).days if oud else 999
-    if a.backtest or leeftijd >= 7 or "alarm" not in oud:
+    if a.backtest or leeftijd >= 7 or set(data.varianten()) - set(oud.get("fout_per_variant", {})) \
+            or ("gas" in data.varianten() and not oud.get("alarm")):
         doe_backtest(data, a.backtest or 180, uitmap, a.demo)
     test = lees(uitmap / "backtest.json")
     marge = {s["k"]: s["marge"] for s in test["scores"]}
@@ -170,7 +170,7 @@ def main():
         fout = test["fout_per_variant"]
         variant = min(data.varianten(), key=lambda v: fout.get(v, 1e9))
         print("Teruggevallen op rekenwijze", variant)
-    alarm = M.train_alarm(data, L) if "europa" in data.varianten() else None
+    alarm = M.train_alarm(data, L) if "gas" in data.varianten() else None
     kansen = {k: float(M.alarmkans(alarm, data, [L], k)[0]) for k in range(1, 8)} if alarm else {}
 
     modellen = M.train(data, L, variant)
@@ -189,7 +189,7 @@ def main():
         dagen.append(rij)
     vorige = lees(uitmap / "data.json").get("bekend_tot")
     uit = {"bijgewerkt": pd.Timestamp.now(TZ).isoformat(timespec="minutes"), "demo": a.demo,
-           "bekend_tot": str(data.dagen[L].date()), "dagen": dagen, "variant": variant,
+           "bekend_tot": str(data.dagen[L].date()), "dagen": dagen, "variant": variant, "europa": data.eu,
            "gas": None if gas is None else {"dag": str(gas.index[-1].date()), "prijs": round(float(gas.iloc[-1]), 1)},
            "logboek": logboek((uitmap if a.demo else HIER / "data") / "logboek.csv", data, L, f)}
     schrijf(uitmap / "data.json", uit)

@@ -25,10 +25,16 @@ PLAATSEN_EU = {
     "tsjechie": (49.5, 15.5),
 }
 VARS = {"wind": "wind_speed_100m", "zon": "shortwave_radiation", "temp": "temperature_2m"}
+VARS_EU = {v: VARS[v] for v in ("wind", "zon")}
 LEADS = range(1, 8)
 
 
+class Limiet(Exception):
+    """De bron vraagt om later terug te komen."""
+
+
 def _get(url, params, pogingen=6, tekst=False, wachttijd=90):
+    code = 0
     for n in range(pogingen):
         try:
             r = requests.get(url, params=params, timeout=wachttijd,
@@ -38,7 +44,10 @@ def _get(url, params, pogingen=6, tekst=False, wachttijd=90):
                 raise
             time.sleep(10 * (n + 1))
             continue
-        if r.status_code == 429 or r.status_code >= 500:
+        code = r.status_code
+        if code == 429 and n == pogingen - 1:
+            raise Limiet(r.text[:200])
+        if code == 429 or code >= 500:
             wacht = r.headers.get("Retry-After", "")
             time.sleep(min(int(wacht), 300) if wacht.isdigit() else 35 * (n + 1))
             continue
@@ -190,17 +199,17 @@ def gasprijs():
 
 # ---------- weer ----------
 
-def _weer(url, plaats, suffixen, extra):
+def _weer(url, plaats, suffixen, extra, vars=VARS, pogingen=6):
     """Eén locatie; valt terug op wind op 120 m als 100 m er niet is."""
     lat, lon = (PLAATSEN | PLAATSEN_EU)[plaats]
     laatste_fout = None
     for wind in ("wind_speed_100m", "wind_speed_120m"):
         namen = {f"{(wind if v == 'wind' else api)}{s}": f"{plaats}_{v}{k}"
-                 for v, api in VARS.items() for s, k in suffixen}
+                 for v, api in vars.items() for s, k in suffixen}
         try:
             h = _get(url, {"latitude": lat, "longitude": lon, "hourly": ",".join(namen),
                            "wind_speed_unit": "ms", "timeformat": "unixtime",
-                           "timezone": "GMT", **extra})["hourly"]
+                           "timezone": "GMT", **extra}, pogingen=pogingen)["hourly"]
         except RuntimeError as e:
             laatste_fout = e
             continue
@@ -215,9 +224,9 @@ def _weer(url, plaats, suffixen, extra):
     raise laatste_fout or RuntimeError(f"Geen winddata voor {plaats}")
 
 
-def weer_archief(plaatsen=PLAATSEN, naam="weer.csv.gz"):
+def weer_archief():
     """Wat 1 t/m 7 dagen vooraf VOORSPELD werd. Dat maakt een eerlijke backtest mogelijk."""
-    oud = _laad(naam)
+    oud = _laad("weer.csv.gz")
     gisteren = pd.Timestamp.now("UTC").tz_localize(None).normalize() - pd.Timedelta(days=1)
     van = pd.Timestamp(START)
     if oud is not None and len(oud):
@@ -226,18 +235,55 @@ def weer_archief(plaatsen=PLAATSEN, naam="weer.csv.gz"):
     nieuw = []
     for a, b in _blokken(van, gisteren):
         delen = []
-        for plaats in plaatsen:
+        for plaats in PLAATSEN:
             delen.append(_weer("https://previous-runs-api.open-meteo.com/v1/forecast", plaats,
                                suffixen, {"start_date": str(a), "end_date": str(b)}))
             time.sleep(5 if (b - a).days > 30 else 0.5)
         blok = pd.concat(delen, axis=1)
         nieuw.append(blok.iloc[:-1])  # laatste uur mist straling door de verschuiving
     df = _samen(oud, nieuw)
-    _bewaar(df, naam)
+    _bewaar(df, "weer.csv.gz")
     return df
 
 
-def weer_nu(plaatsen=PLAATSEN):
+def weer_buurlanden(minuten=12):
+    """Archief en verwachting voor de buurlanden, of None zolang de historie nog niet compleet is.
+
+    De gratis weerdienst heeft een daglimiet. Daarom haalt elke run een stukje op en bewaart dat.
+    """
+    stop = time.monotonic() + 60 * minuten
+    gisteren = pd.Timestamp.now("UTC").tz_localize(None).normalize() - pd.Timedelta(days=1)
+    suffixen = [(f"_previous_day{k}", k) for k in LEADS]
+    alles, klaar, totaal = {}, 0, (gisteren - pd.Timestamp(START)).days * len(PLAATSEN_EU)
+    for plaats in PLAATSEN_EU:
+        naam = f"weer_eu_{plaats}.csv.gz"
+        df = _laad(naam)
+        van = pd.Timestamp(START)
+        if df is not None and len(df):
+            van = min(df.index[-1].tz_localize(None).normalize(), gisteren) - pd.Timedelta(days=2)
+        try:
+            for a, b in _blokken(van, gisteren, 90):
+                if time.monotonic() > stop:
+                    break
+                nieuw = _weer("https://previous-runs-api.open-meteo.com/v1/forecast", plaats, suffixen,
+                              {"start_date": str(a), "end_date": str(b)}, VARS_EU, pogingen=2)
+                df = _samen(df, [nieuw.iloc[:-1]])
+                _bewaar(df, naam)
+                time.sleep(4 if (b - a).days > 30 else 0.5)
+        except Limiet as e:
+            print("Weerdienst: limiet bereikt,", e)
+            stop = 0
+        if df is not None:
+            alles[plaats] = df
+            klaar += (df.index[-1].tz_localize(None) - pd.Timestamp(START)).days
+    if len(alles) < len(PLAATSEN_EU) or any(
+            d.index[-1].tz_localize(None) < gisteren - pd.Timedelta(days=2) for d in alles.values()):
+        print(f"Weer buurlanden: {klaar / totaal:.0%} van de historie binnen, volgende run verder")
+        return None
+    return pd.concat(alles.values(), axis=1), weer_nu(PLAATSEN_EU, VARS_EU)
+
+
+def weer_nu(plaatsen=PLAATSEN, vars=VARS):
     """Actuele verwachting voor de komende 10 dagen (plus de afgelopen 2)."""
     return pd.concat([_weer("https://api.open-meteo.com/v1/forecast", p, [("", "")],
-                            {"forecast_days": 10, "past_days": 2}) for p in plaatsen], axis=1)
+                            {"forecast_days": 10, "past_days": 2}, vars) for p in plaatsen], axis=1)

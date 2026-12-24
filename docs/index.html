@@ -149,7 +149,7 @@ function teken(){
   if(D.demo)h+='<section class="let"><p><b>Testdata.</b> Deze prijzen zijn verzonnen.</p></section>';
   if(oud>15)h+=`<section class="let"><p>Al ${Math.round(oud)} uur niet ververst. Controleer GitHub Actions.</p></section>`;
   const alarm=dg.filter(d=>d.kans>=.3);
-  if(alarm.length)h+=`<section class="let"><p><b>Let op, kans op extreem hoge prijzen</b></p><p>${alarm.map(d=>`${kort(d.dag)}: ${Math.round(d.kans*100)}%`).join('<br>')}</p><p class="zacht">Weinig wind en zon in Europa bij veel vraag. De piek kan dan ver boven de voorspelling uitkomen.</p></section>`;
+  if(alarm.length)h+=`<section class="let"><p><b>Let op, kans op extreem hoge prijzen</b></p><p>${alarm.map(d=>`${kort(d.dag)}: ${Math.round(d.kans*100)}%`).join('<br>')}</p><p class="zacht">Weinig wind en zon bij veel vraag. De piek kan dan ver boven de voorspelling uitkomen.</p></section>`;
   h+=`<section>${nu?`<p class="zacht">Nu, ${uur(N.uur)} tot ${uur((N.uur+1)%24)}</p><p class="nu"><b>${nl(nu.midden[N.uur])}</b> ${eh()}</p><p class="zacht">${T.aan?opbouw(kaal[0].midden[N.uur],N.dag):'Kale beursprijs'}</p>`:''}<p class="zacht">Prijzen bekend t/m ${kort(D.bekend_tot)}. Bijgewerkt ${bij}.</p>${D.gas?`<p class="zacht">Gasprijs ${kort(D.gas.dag)}: € ${D.gas.prijs.toLocaleString("nl-NL")} per MWh, ongeveer ${Math.round(D.gas.prijs*.977)} ct per m³ (kaal).</p>`:""}</section>
   <section><h2>Komende dagen</h2><p class="zacht">${eh()} per uur, ${T.aan?"inclusief opslag, belasting en btw":"kale beursprijs"}</p><div id="g1"></div><p class="uitlees" id="u1"></p>
   <div class="legenda">${leg('var(--bekend)','Vastgesteld')}${leg('var(--verwacht)','Voorspeld, met 80%-band')}</div></section>
