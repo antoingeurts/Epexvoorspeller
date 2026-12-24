@@ -1,5 +1,5 @@
-numpy>=2.0
-pandas>=2.2
-requests>=2.32
-scikit-learn>=1.5
+numpy>=2.0,<3
+pandas>=2.2,<4
+requests>=2.32,<3
+scikit-learn>=1.5,<1.14
 holidays>=0.60

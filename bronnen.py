@@ -270,8 +270,8 @@ def weer_buurlanden(minuten=12):
                 df = _samen(df, [nieuw.iloc[:-1]])
                 _bewaar(df, naam)
                 time.sleep(4 if (b - a).days > 30 else 0.5)
-        except Limiet as e:
-            print("Weerdienst: limiet bereikt,", e)
+        except (Limiet, RuntimeError, requests.RequestException) as e:
+            print(f"Weerdienst stopte ({type(e).__name__}): {str(e)[:150]}")
             stop = 0
         if df is not None:
             alles[plaats] = df
