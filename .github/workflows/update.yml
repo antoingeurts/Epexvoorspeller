@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 120
     environment:
       name: github-pages
-      url: ${{ steps.pagina.outputs.page_url }}
+      url: ${{ steps.poging1.outputs.page_url || steps.poging2.outputs.page_url || steps.poging3.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -67,8 +67,22 @@ jobs:
           git commit -m "Voorspelling $(TZ=Europe/Amsterdam date +'%F %H:%M')" || exit 0
           git pull --rebase
           git push
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: docs
-      - id: pagina
-        uses: actions/deploy-pages@v4
+      # GitHub toont een net geupload bestand soms pas na even. Daarom wachten en opnieuw proberen.
+      - run: sleep 20
+      - id: poging1
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - if: steps.poging1.outcome == 'failure'
+        run: sleep 60
+      - id: poging2
+        if: steps.poging1.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - if: steps.poging1.outcome == 'failure' && steps.poging2.outcome == 'failure'
+        run: sleep 180
+      - id: poging3
+        if: steps.poging1.outcome == 'failure' && steps.poging2.outcome == 'failure'
+        uses: actions/deploy-pages@v5
